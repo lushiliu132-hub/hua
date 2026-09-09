@@ -171,6 +171,9 @@
     display:block;
     margin-bottom: 12px;
   }
+  .photo-card.uploading{
+    opacity: 0.55;
+  }
 
   footer{
     text-align:center;
@@ -200,6 +203,7 @@
   <footer>用心记录每一个和小花在一起的瞬间 🌹</footer>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
   // ---------- 飘落的花朵背景 ----------
   const flowers = ['🌹','🌸','💐','🌼','🌻','🌷'];
@@ -223,7 +227,13 @@
   const fileInput = document.getElementById('fileInput');
   const gallery = document.getElementById('gallery');
 
-  let photos = []; // { src, name }
+  // ---------- Supabase 配置 ----------
+  const SUPABASE_URL = 'https://tmmrxxmjgelnogaqvliy.supabase.co';
+  const SUPABASE_ANON_KEY = 'sb_publishable_9nIoaSZUWdw3ZDkRQJgdGA_SSAVAn0r';
+  const BUCKET = 'flowerandlu';
+  const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+  let photos = []; // { name, url }
 
   function renderGallery(){
     gallery.innerHTML = '';
@@ -235,36 +245,68 @@
         </div>`;
       return;
     }
-    photos.forEach((photo, index)=>{
+    photos.forEach((photo)=>{
       const card = document.createElement('div');
       card.className = 'photo-card';
       card.innerHTML = `
-        <button class="delete-btn" data-index="${index}">✕</button>
-        <img src="${photo.src}" alt="${photo.name}">
-        <div class="caption">${photo.name}</div>
+        <button class="delete-btn" data-name="${photo.name}">✕</button>
+        <img src="${photo.url}" alt="${photo.name}" loading="lazy">
       `;
       gallery.appendChild(card);
     });
 
     gallery.querySelectorAll('.delete-btn').forEach(btn=>{
-      btn.addEventListener('click', (e)=>{
-        const idx = parseInt(e.currentTarget.dataset.index);
-        photos.splice(idx, 1);
-        renderGallery();
-      });
+      btn.addEventListener('click', (e)=> deletePhoto(e.currentTarget.dataset.name));
     });
   }
 
-  function handleFiles(fileList){
-    Array.from(fileList).forEach(file=>{
-      if(!file.type.startsWith('image/')) return;
-      const reader = new FileReader();
-      reader.onload = (e)=>{
-        photos.push({ src: e.target.result, name: file.name });
-        renderGallery();
-      };
-      reader.readAsDataURL(file);
+  async function loadPhotos(){
+    gallery.innerHTML = `
+      <div class="empty-state" style="grid-column:1/-1;">
+        <span class="big-emoji">🌸</span>
+        照片加载中～
+      </div>`;
+    const { data, error } = await sb.storage.from(BUCKET).list('', {
+      sortBy: { column: 'created_at', order: 'desc' }
     });
+    if(error){
+      gallery.innerHTML = `
+        <div class="empty-state" style="grid-column:1/-1;">
+          <span class="big-emoji">🥀</span>
+          加载失败:${error.message}<br>请检查 Supabase 存储桶权限设置
+        </div>`;
+      return;
+    }
+    photos = (data || [])
+      .filter(f => f.name !== '.emptyFolderPlaceholder')
+      .map(f => ({
+        name: f.name,
+        url: sb.storage.from(BUCKET).getPublicUrl(f.name).data.publicUrl
+      }));
+    renderGallery();
+  }
+
+  async function handleFiles(fileList){
+    const files = Array.from(fileList).filter(f => f.type.startsWith('image/'));
+    if(files.length === 0) return;
+    for(const file of files){
+      const ext = file.name.split('.').pop();
+      const safeName = `${Date.now()}_${Math.random().toString(36).slice(2,8)}.${ext}`;
+      const { error } = await sb.storage.from(BUCKET).upload(safeName, file);
+      if(error){
+        alert('上传失败:' + error.message);
+      }
+    }
+    await loadPhotos();
+  }
+
+  async function deletePhoto(name){
+    const { error } = await sb.storage.from(BUCKET).remove([name]);
+    if(error){
+      alert('删除失败:' + error.message);
+      return;
+    }
+    await loadPhotos();
   }
 
   uploadZone.addEventListener('click', ()=> fileInput.click());
@@ -286,7 +328,7 @@
     handleFiles(e.dataTransfer.files);
   });
 
-  renderGallery();
+  loadPhotos();
 </script>
 
 </body>
