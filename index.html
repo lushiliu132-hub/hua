@@ -266,24 +266,33 @@
         <span class="big-emoji">🌸</span>
         照片加载中～
       </div>`;
-    const { data, error } = await sb.storage.from(BUCKET).list('', {
-      sortBy: { column: 'created_at', order: 'desc' }
-    });
-    if(error){
+    try{
+      const { data, error } = await sb.storage.from(BUCKET).list('', {
+        sortBy: { column: 'created_at', order: 'desc' }
+      });
+      if(error){
+        gallery.innerHTML = `
+          <div class="empty-state" style="grid-column:1/-1;">
+            <span class="big-emoji">🥀</span>
+            加载失败:${error.message}<br>请检查 Supabase 存储桶权限设置
+          </div>`;
+        return;
+      }
+      photos = (data || [])
+        .filter(f => f.name !== '.emptyFolderPlaceholder')
+        .map(f => ({
+          name: f.name,
+          url: sb.storage.from(BUCKET).getPublicUrl(f.name).data.publicUrl
+        }));
+      renderGallery();
+    }catch(err){
+      console.error('加载相册异常:', err);
       gallery.innerHTML = `
         <div class="empty-state" style="grid-column:1/-1;">
           <span class="big-emoji">🥀</span>
-          加载失败:${error.message}<br>请检查 Supabase 存储桶权限设置
+          加载出错了:${err.message || err}<br>打开浏览器控制台(F12)查看详细信息
         </div>`;
-      return;
     }
-    photos = (data || [])
-      .filter(f => f.name !== '.emptyFolderPlaceholder')
-      .map(f => ({
-        name: f.name,
-        url: sb.storage.from(BUCKET).getPublicUrl(f.name).data.publicUrl
-      }));
-    renderGallery();
   }
 
   async function handleFiles(fileList){
